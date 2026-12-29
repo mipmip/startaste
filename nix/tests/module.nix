@@ -32,7 +32,12 @@
       scopes = [ "read" ];
     }];
 
-    environment.systemPackages = [ pkgs.curl pkgs.sqlite ];
+    environment.systemPackages = [
+      pkgs.curl
+      pkgs.sqlite
+      (pkgs.python3.withPackages (ps: [ ps.mcp ps.httpx2 ]))
+    ];
+    environment.etc."mcp_e2e.py".source = ./mcp_e2e.py;
   };
 
   testScript = ''
@@ -65,31 +70,16 @@
         ).strip()
         assert mode == "wal", mode
 
-    with subtest("the MCP endpoint authenticates"):
+    with subtest("the packaged MCP server serves an authenticated session"):
         # On a host that has never synced, the server exits because it will
         # not create a database; it retries until one exists (asserted below),
         # so restart once now that the database is there.
+        machine.succeed("su -s /bin/sh startaste -c 'python3 /etc/mcp_e2e.py seed'")
         machine.succeed("systemctl reset-failed startaste-mcp.service")
         machine.succeed("systemctl restart startaste-mcp.service")
         machine.wait_for_unit("startaste-mcp.service")
         machine.wait_for_open_port(8766)
-        # /healthz needs no credentials and says nothing but liveness
-        health = machine.succeed("curl -fsS http://127.0.0.1:8766/healthz")
-        assert '"status"' in health, health
-        assert "startaste" not in health.lower() or "status" in health, health
-        # /mcp without a token is rejected
-        code = machine.succeed(
-            "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8766/mcp "
-            "-H 'Content-Type: application/json' -d '{}'"
-        ).strip()
-        assert code == "401", code
-        # /mcp with the valid token gets past authentication
-        code = machine.succeed(
-            "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8766/mcp "
-            "-H 'Authorization: Bearer test-token' "
-            "-H 'Content-Type: application/json' -d '{}'"
-        ).strip()
-        assert code != "401", code
+        machine.succeed("timeout 60 python3 /etc/mcp_e2e.py")
 
     with subtest("the MCP server retries instead of giving up before a first sync"):
         machine.succeed("systemctl show startaste-mcp.service -p Restart | grep -x Restart=always")

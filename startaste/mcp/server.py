@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -36,15 +36,8 @@ LOOPBACK_ORIGINS = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"
 def transport_security(allowed_hosts=()) -> TransportSecuritySettings:
     """Host/Origin allow-list for the MCP transport's DNS-rebinding defence.
 
-    FastMCP turns that defence on by itself when its `host` setting is loopback —
-    which is its default, and which we never override because uvicorn does the
-    binding. The effect was that a server behind an HTTPS reverse proxy answered
-    every request `421 Invalid Host header`: the proxy forwards the public
-    hostname, and only loopback was on the list.
-
-    So build the list explicitly from what the deployment actually serves. The
-    defence stays ON; declaring a hostname widens the list, it does not disable
-    anything.
+    Explicitly allow the public hostname forwarded by the reverse proxy
+    while retaining loopback access and DNS rebinding protection.
     """
     hosts = list(LOOPBACK_HOSTS)
     origins = list(LOOPBACK_ORIGINS)
@@ -64,12 +57,8 @@ def transport_security(allowed_hosts=()) -> TransportSecuritySettings:
     )
 
 
-def build_mcp(allowed_hosts=()) -> FastMCP:
-    mcp = FastMCP(
-        "startaste",
-        instructions=INSTRUCTIONS,
-        transport_security=transport_security(allowed_hosts),
-    )
+def build_mcp() -> MCPServer:
+    mcp = MCPServer("startaste", instructions=INSTRUCTIONS)
 
     @mcp.tool()
     def search_stars(
@@ -202,8 +191,9 @@ def build_app(tokens_file, allowed_hosts=()):
     if not records:
         raise SystemExit(f"Error: no usable token records in {tokens_file}")
 
-    app = build_mcp(allowed_hosts).streamable_http_app()
-    # Added to the app FastMCP built, so its session-manager lifespan is kept.
+    app = build_mcp().streamable_http_app(
+        transport_security=transport_security(allowed_hosts),
+    )
     app.router.routes.insert(0, Route("/healthz", _healthz, methods=["GET"]))
     app.add_middleware(BearerAuthMiddleware, authenticator=StaticTokenAuthenticator(records))
     return app

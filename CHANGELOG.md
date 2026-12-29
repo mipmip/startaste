@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-29
+
 ### Changed
+- The MCP server now requires the Python MCP SDK 2.x. Existing client URLs,
+  bearer tokens and tool names remain valid.
 - README documents the MCP server: minting a token, the tokens file, the `mcp`
   subcommand's options and defaults, the `/mcp` and `/healthz` paths, the seven
   read-only tools, and which port each server listens on
@@ -20,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   bound address are always accepted, and the defence stays enabled
 - MCP clients that follow the authorization flow (e.g. the Claude connector)
   could not connect: authentication guarded the whole server, so paths it does
-  not serve — including the `/.well-known/` OAuth discovery paths — answered
+  not serve (including the `/.well-known/` OAuth discovery paths) answered
   `401` instead of `404`. A client could then neither discover OAuth metadata nor
   rule it out, and gave up before using its configured bearer token. Auth is now
   scoped to `/mcp`, and rejections no longer carry an uninformative bare

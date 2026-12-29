@@ -4,6 +4,7 @@ import json
 import pytest
 from starlette.testclient import TestClient
 
+from startaste.db import database, init_database
 from startaste.mcp.auth import hash_token
 from startaste.mcp.server import build_app, build_mcp, transport_security
 from startaste.sources.github.models import GithubStar
@@ -29,10 +30,10 @@ def tokens_file(tmp_path):
 
 def _call(tool, **arguments):
     """Call a tool the way a client does and return the parsed payload."""
-    blocks = asyncio.run(build_mcp().call_tool(tool, arguments))
-    if isinstance(blocks, dict):
-        return blocks
-    return json.loads(blocks[0].text)
+    result = asyncio.run(build_mcp().call_tool(tool, arguments))
+    assert not result.is_error, result.content
+    assert len(result.content) == 1 and result.content[0].type == "text"
+    return json.loads(result.content[0].text)
 
 
 class TestEndpoints:
@@ -111,12 +112,12 @@ class TestEndpoints:
         # 421 Invalid Host header.
         app = build_app(tokens_file, allowed_hosts=["taste.example.com"])
         response = self._post_init(app, "taste.example.com")
-        assert response.status_code != 421
+        assert response.status_code == 200
 
     def test_proxied_public_host_with_a_port_is_accepted(self, tokens_file):
         app = build_app(tokens_file, allowed_hosts=["taste.example.com"])
         response = self._post_init(app, "taste.example.com:443")
-        assert response.status_code != 421
+        assert response.status_code == 200
 
     def test_undeclared_host_is_still_refused(self, tokens_file):
         # The defence must still hold: widening the list is not disabling it.
@@ -127,7 +128,7 @@ class TestEndpoints:
     def test_loopback_needs_no_declaration(self, tokens_file):
         app = build_app(tokens_file)
         response = self._post_init(app, "127.0.0.1:8766")
-        assert response.status_code != 421
+        assert response.status_code == 200
 
     def test_declared_host_is_also_an_allowed_origin(self, tokens_file):
         settings = transport_security(["taste.example.com"])
@@ -171,6 +172,11 @@ class TestToolSurface:
 
 
 class TestToolsAgainstData:
+    @pytest.fixture(autouse=True)
+    def file_database(self, tmp_database, isolated_paths):
+        database.close()
+        init_database()
+
     def test_tools_return_empty_results_on_an_empty_database(self):
         assert _call("search_stars", query="x")["items"] == []
         assert _call("search_upvotes", query="x")["items"] == []

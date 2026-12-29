@@ -200,6 +200,16 @@ pytest tests/ --cov=startaste --cov-report=term-missing
 
 Tests use mocked HTTP fixtures — no credentials or network access needed.
 
+Run the packaged MCP end-to-end check on a Linux builder with KVM:
+
+```sh
+nix flake check -L
+```
+
+The NixOS VM uses its own SQLite fixtures and test token. A client on guest
+loopback checks authentication, tool discovery, overview and both searches
+in one session, then verifies that the stored rows are unchanged.
+
 ## Releasing
 
 Bump version, update changelog, tag, and create a GitHub release:
